@@ -76,6 +76,7 @@
             </div>
             <label>Colis max par demande</label><input id="s-max_parcels" type="number" min="1">
             <label class="check" style="margin-top:12px"><input type="checkbox" id="s-allow_cash"> Autoriser le paiement à l'enlèvement</label>
+            <label class="check" style="margin-top:12px"><input type="checkbox" id="s-waitlist_mode"> <span><strong>Mode liste d'attente</strong> — les clients s'inscrivent sans créneau ni paiement. Décoche-le le jour du lancement.</span></label>
             <p class="hint" id="stripe-info"></p>
           </div>
         </div>
@@ -135,6 +136,7 @@ async function loadDash() {
   const s = await api('/api/admin/stats');
   const k = (v, l) => el('div', { class: 'kpi' }, el('div', { class: 'v' }, v), el('div', { class: 'l' }, l));
   $('#kpis').replaceChildren(
+    k(s.waitlist.people, `Inscrits sur la liste d'attente (${s.waitlist.parcels} colis)`),
     k(s.today.n, `Enlèvements aujourd'hui (${s.today.parcels} colis)`),
     k(s.upcoming.n, 'À venir'),
     k(s.month.n, `Commandes ce mois (${s.month.parcels} colis)`),
@@ -149,6 +151,8 @@ async function loadDash() {
   const max = Math.max(1, ...Object.values(map));
   $('#bars').replaceChildren(...days.map(d => el('div', { style: `height:${(map[d] || 0) / max * 100}%`, title: `${d} : ${map[d] || 0}` }, el('span', {}, map[d] || ''))));
   $('#bars-l').replaceChildren(...days.map(d => el('span', {}, d.slice(8))));
+  $('#wl-cp')?.remove();
+  if (s.waitlist_by_cp.length) $('#carriers').closest('.row').insertAdjacentElement('afterend', Object.assign(el('div', { class: 'card', id: 'wl-cp' }, el('h2', {}, 'Liste d\'attente par code postal'), ...s.waitlist_by_cp.map(c => el('p', { style: 'display:flex;justify-content:space-between;margin:6px 0' }, el('span', {}, c.postal_code), el('strong', {}, c.n)))), {}));
   $('#carriers').replaceChildren(...(s.by_carrier.length ? s.by_carrier.map(c => el('p', { style: 'display:flex;justify-content:space-between;margin:6px 0' }, el('span', {}, c.carrier), el('strong', {}, c.n))) : [el('p', { class: 'muted' }, 'Pas encore de commande ce mois-ci.')]));
 }
 
@@ -192,6 +196,7 @@ async function loadSettings() {
   $('#s-base_price').value = s.base_price_cents / 100;
   $('#s-extra_price').value = s.extra_parcel_cents / 100;
   $('#s-allow_cash').checked = s.allow_cash;
+  $('#s-waitlist_mode').checked = !!s.waitlist_mode;
   $('#s-postal_codes').value = s.postal_codes.join(', ');
   $('#s-slots').value = s.slots.join(', ');
   $('#s-carriers').value = s.carriers.join('\n');
@@ -211,7 +216,7 @@ $('#sf').onsubmit = async e => {
       contact_phone: $('#s-contact_phone').value, contact_email: $('#s-contact_email').value,
       base_price_cents: Math.round(parseFloat($('#s-base_price').value) * 100), extra_parcel_cents: Math.round(parseFloat($('#s-extra_price').value) * 100),
       max_parcels: $('#s-max_parcels').value, max_per_slot: $('#s-max_per_slot').value, days_ahead: $('#s-days_ahead').value,
-      allow_cash: $('#s-allow_cash').checked, closed_weekdays: closed,
+      allow_cash: $('#s-allow_cash').checked, waitlist_mode: $('#s-waitlist_mode').checked, closed_weekdays: closed,
       postal_codes: split($('#s-postal_codes').value, /[,;\s]+/), slots: split($('#s-slots').value, /[,;\n]+/), carriers: split($('#s-carriers').value, /\n+/),
     } });
     $('#smsg').textContent = ' ✓ Enregistré'; setTimeout(() => $('#smsg').textContent = '', 2500);

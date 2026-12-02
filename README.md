@@ -39,6 +39,11 @@ Admin : `admin123` · Livreur : `1234` (valeurs par défaut, à changer).
 
 5. Connecte-toi sur `/admin` → **Réglages** : nom, codes postaux, prix, créneaux, contact.
 
+## Mode liste d'attente
+Activé par défaut : les visiteurs s'inscrivent (transporteur, nb de colis, adresse, contact) sans créneau ni paiement.
+L'admin affiche le nombre d'inscrits et leur répartition par code postal.
+Le jour du lancement : `/admin` → Réglages → décoche « Mode liste d'attente » → Enregistrer. Le site redevient une réservation normale.
+
 ## Paiement par carte (Stripe)
 Ajoute `STRIPE_SECRET_KEY` : le choix « Carte bancaire » apparaît automatiquement.
 Le client paie sur la page Stripe ; la commande passe en « Confirmée / Payée » à son retour.

@@ -61,17 +61,18 @@ db.exec(`
 const DEFAULT_SETTINGS = {
   brand_name: 'Colis Relais',
   tagline: 'On récupère vos colis chez vous et on les dépose en point relais.',
-  city_label: 'Martigues et alentours',
+  city_label: 'Marseille',
   base_price_cents: 400,
   extra_parcel_cents: 150,
   max_parcels: 10,
-  postal_codes: ['13500', '13117', '13220', '13920', '13800'],
+  postal_codes: ['13001', '13002', '13003', '13004', '13005', '13006', '13007', '13008', '13009', '13010', '13011', '13012', '13013', '13014', '13015', '13016'],
   slots: ['09:00-12:00', '12:00-15:00', '15:00-18:00', '18:00-20:00'],
   max_per_slot: 8,
   days_ahead: 14,
   closed_weekdays: [0], // 0 = dimanche
   carriers: ['Vinted Go', 'Mondial Relay', 'Relais Colis', 'Colissimo', 'Chronopost', 'UPS', 'Autre'],
   allow_cash: true,
+  waitlist_mode: true, // liste d'attente : inscriptions sans enlèvement réel
   contact_phone: '',
   contact_email: '',
 };
@@ -90,7 +91,7 @@ function saveSettings(patch) {
 }
 
 // ---------- Utilitaires ----------
-const STATUSES = ['nouvelle', 'confirmee', 'recuperee', 'deposee', 'annulee'];
+const STATUSES = ['attente', 'nouvelle', 'confirmee', 'recuperee', 'deposee', 'annulee'];
 const PAYMENT_STATUSES = ['en_attente', 'payee', 'a_encaisser', 'remboursee'];
 
 function nowIso() { return new Date().toISOString(); }
@@ -288,7 +289,7 @@ async function handleApi(req, res, url) {
       brand_name: s.brand_name, tagline: s.tagline, city_label: s.city_label,
       base_price_cents: s.base_price_cents, extra_parcel_cents: s.extra_parcel_cents, max_parcels: s.max_parcels,
       postal_codes: s.postal_codes, carriers: s.carriers, slots: s.slots, dates,
-      online_payment: !!STRIPE_SECRET_KEY, allow_cash: s.allow_cash,
+      online_payment: !!STRIPE_SECRET_KEY, allow_cash: s.allow_cash, waitlist_mode: !!s.waitlist_mode,
       contact_phone: s.contact_phone, contact_email: s.contact_email,
     });
   }
@@ -310,6 +311,8 @@ async function handleApi(req, res, url) {
       parcels: Number.parseInt(b.parcels, 10), notes: clean(b.notes, 500),
       payment_method: b.payment_method === 'online' ? 'online' : 'cash',
     };
+    const waitlist = !!s.waitlist_mode;
+    if (waitlist) { o.date = ''; o.slot = ''; o.payment_method = 'cash'; }
     const errors = [];
     if (o.name.length < 2) errors.push('Nom requis');
     if (!/^[+\d][\d .-]{8,}$/.test(o.phone)) errors.push('Téléphone invalide');
@@ -317,14 +320,14 @@ async function handleApi(req, res, url) {
     if (o.address.length < 5) errors.push('Adresse requise');
     if (!s.postal_codes.includes(o.postal_code)) errors.push(`Nous ne couvrons pas encore le code postal ${o.postal_code || '?'}`);
     if (o.city.length < 2) errors.push('Ville requise');
-    if (!dateAllowed(o.date, s)) errors.push('Date non disponible');
-    if (!s.slots.includes(o.slot)) errors.push('Créneau invalide');
+    if (!waitlist && !dateAllowed(o.date, s)) errors.push('Date non disponible');
+    if (!waitlist && !s.slots.includes(o.slot)) errors.push('Créneau invalide');
     if (!s.carriers.includes(o.carrier)) errors.push('Transporteur invalide');
     if (!Number.isInteger(o.parcels) || o.parcels < 1 || o.parcels > s.max_parcels) errors.push(`Nombre de colis entre 1 et ${s.max_parcels}`);
-    if (o.payment_method === 'online' && !STRIPE_SECRET_KEY) errors.push('Paiement en ligne indisponible');
-    if (o.payment_method === 'cash' && !s.allow_cash) errors.push('Paiement à la remise indisponible');
+    if (!waitlist && o.payment_method === 'online' && !STRIPE_SECRET_KEY) errors.push('Paiement en ligne indisponible');
+    if (!waitlist && o.payment_method === 'cash' && !s.allow_cash) errors.push('Paiement à la remise indisponible');
     if (!b.accept_terms) errors.push('Vous devez accepter les conditions');
-    if (!errors.length) {
+    if (!errors.length && !waitlist) {
       const slot = availability(o.date, s).find(x => x.slot === o.slot);
       if (!slot || !slot.available) errors.push('Ce créneau est complet, choisissez-en un autre');
     }
@@ -334,15 +337,15 @@ async function handleApi(req, res, url) {
     o.price_cents = priceFor(o.parcels, s);
     o.code = genCode();
     o.created_at = nowIso();
-    o.payment_status = o.payment_method === 'online' ? 'en_attente' : 'a_encaisser';
-    o.status = o.payment_method === 'online' ? 'nouvelle' : 'confirmee';
+    o.payment_status = waitlist ? 'en_attente' : (o.payment_method === 'online' ? 'en_attente' : 'a_encaisser');
+    o.status = waitlist ? 'attente' : (o.payment_method === 'online' ? 'nouvelle' : 'confirmee');
 
     db.prepare(`INSERT INTO orders (code, created_at, name, phone, email, address, postal_code, city, date, slot, carrier, parcels, label_file, notes, price_cents, payment_method, payment_status, status)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       o.code, o.created_at, o.name, o.phone, o.email, o.address, o.postal_code, o.city, o.date, o.slot, o.carrier,
       o.parcels, o.label_file, o.notes, o.price_cents, o.payment_method, o.payment_status, o.status);
 
-    if (o.payment_method === 'online') {
+    if (!waitlist && o.payment_method === 'online') {
       try {
         const session = await createCheckout(o, s);
         db.prepare('UPDATE orders SET stripe_session_id = ? WHERE code = ?').run(session.id, o.code);
@@ -383,7 +386,7 @@ async function handleApi(req, res, url) {
     if (!o) return json(res, 404, { error: 'Commande introuvable' });
     const digits = x => String(x).replace(/\D/g, '').slice(-4);
     if (digits(b.phone || '') !== digits(o.phone)) return json(res, 403, { error: 'Le numéro de téléphone ne correspond pas' });
-    if (!['nouvelle', 'confirmee'].includes(o.status)) return json(res, 400, { error: 'Cette commande ne peut plus être annulée' });
+    if (!['attente', 'nouvelle', 'confirmee'].includes(o.status)) return json(res, 400, { error: 'Cette commande ne peut plus être annulée' });
     db.prepare("UPDATE orders SET status = 'annulee' WHERE id = ?").run(o.id);
     return json(res, 200, { ok: true, refund_needed: o.payment_status === 'payee' });
   }
@@ -462,6 +465,8 @@ async function handleApi(req, res, url) {
     return json(res, 200, {
       today: one("SELECT COUNT(*) n, COALESCE(SUM(parcels),0) parcels FROM orders WHERE date = ? AND status != 'annulee'", today),
       upcoming: one("SELECT COUNT(*) n FROM orders WHERE date > ? AND status IN ('nouvelle','confirmee')", today),
+      waitlist: one("SELECT COUNT(*) n, COALESCE(SUM(parcels),0) parcels, COUNT(DISTINCT phone) people FROM orders WHERE status = 'attente'"),
+      waitlist_by_cp: db.prepare("SELECT postal_code, COUNT(*) n FROM orders WHERE status = 'attente' GROUP BY postal_code ORDER BY n DESC LIMIT 8").all(),
       month: one("SELECT COUNT(*) n, COALESCE(SUM(parcels),0) parcels, COALESCE(SUM(CASE WHEN payment_status='payee' THEN price_cents END),0) revenue, COALESCE(SUM(CASE WHEN payment_status='a_encaisser' THEN price_cents END),0) to_collect FROM orders WHERE date >= ? AND status != 'annulee'", monthStart),
       all: one("SELECT COUNT(*) n, COALESCE(SUM(CASE WHEN payment_status='payee' THEN price_cents END),0) revenue FROM orders WHERE status != 'annulee'"),
       by_carrier: db.prepare("SELECT carrier, COUNT(*) n FROM orders WHERE status != 'annulee' AND date >= ? GROUP BY carrier ORDER BY n DESC").all(monthStart),
@@ -486,6 +491,7 @@ async function handleApi(req, res, url) {
       list('slots', /^\d{2}:\d{2}-\d{2}:\d{2}$/); list('carriers');
       if (Array.isArray(b.closed_weekdays)) patch.closed_weekdays = b.closed_weekdays.map(Number).filter(n => n >= 0 && n <= 6);
       if (typeof b.allow_cash === 'boolean') patch.allow_cash = b.allow_cash;
+      if (typeof b.waitlist_mode === 'boolean') patch.waitlist_mode = b.waitlist_mode;
       if (patch.slots && !patch.slots.length) delete patch.slots;
       if (patch.carriers && !patch.carriers.length) delete patch.carriers;
       saveSettings(patch);

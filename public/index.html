@@ -73,7 +73,7 @@
   </div>
 
   <div class="card">
-    <h2><span class="step">5</span> Paiement</h2>
+    <h2 id="pay-title"><span class="step">5</span> Paiement</h2>
     <div class="opts" id="payments"></div>
     <label class="check" style="margin-top:14px"><input type="checkbox" id="terms">
       <span>J'accepte les <a href="/conditions.html" target="_blank">conditions du service</a> et je certifie que mes colis ne contiennent aucun produit interdit (liquides inflammables, objets dangereux…).</span></label>
@@ -121,7 +121,21 @@ async function init() {
   if (cfg.allow_cash) pays.push(['cash', '🤝 À l\'enlèvement', 'Espèces ou Lydia au livreur']);
   for (const [v, t, sub] of pays) $('#payments').append(el('button', { type: 'button', class: 'opt', onclick: e => pick('payment', v, e.currentTarget) }, t, el('div', { class: 'hint' }, sub)));
   if (pays.length === 1) $('#payments button').click();
+  if (cfg.waitlist_mode) setupWaitlist();
   updateTotal();
+}
+
+// Mode liste d'attente : pas de créneau ni de paiement, juste une inscription
+function setupWaitlist() {
+  $('#dates').closest('.card').classList.add('hidden');
+  $('#payments').classList.add('hidden');
+  $('#pay-title').replaceChildren(el('span', { class: 'step' }, '5'), ' Confirmation');
+  $$('.card:not(.hidden) .step').forEach((s, i) => { s.textContent = i + 1; });
+  $('#f').prepend(el('div', { class: 'card overlap', style: 'border-color:#f2b632;background:#fff8e6' },
+    el('h2', {}, '🚀 Lancement très bientôt'),
+    el('p', { style: 'margin:0' }, `Le service ouvre bientôt (${cfg.city_label}). Inscris-toi sur la liste d'attente : on te recontacte en priorité dès l'ouverture. Aucun paiement, aucun engagement.`)));
+  $('.card.overlap:not(:first-child)')?.classList.remove('overlap');
+  $('#chip-price').textContent = `Dès ${euros(cfg.base_price_cents)} à l'ouverture`;
 }
 
 function pick(key, val, btn) {
@@ -151,7 +165,8 @@ function updateTotal() {
   $('#parcels').textContent = state.parcels;
   $('#total').textContent = euros(total);
   $('#total-sub').textContent = `${state.parcels} colis${state.date ? ' · ' + fmtDate(state.date) : ''}${state.slot ? ' · ' + state.slot : ''}`;
-  $('#submit').textContent = state.payment === 'online' ? 'Payer et réserver' : 'Réserver';
+  $('#submit').textContent = cfg.waitlist_mode ? 'M\'inscrire' : (state.payment === 'online' ? 'Payer et réserver' : 'Réserver');
+  if (cfg.waitlist_mode) $('#total-sub').textContent = `Prix à l'ouverture · ${state.parcels} colis`;
 }
 
 $('#minus').onclick = () => { state.parcels = Math.max(1, state.parcels - 1); updateTotal(); };
@@ -183,8 +198,8 @@ $('#f').onsubmit = async e => {
   $('#err').classList.add('hidden');
   const missing = [];
   if (!state.carrier) missing.push('le transporteur');
-  if (!state.date || !state.slot) missing.push('le jour et le créneau');
-  if (!state.payment) missing.push('le mode de paiement');
+  if (!cfg.waitlist_mode && (!state.date || !state.slot)) missing.push('le jour et le créneau');
+  if (!cfg.waitlist_mode && !state.payment) missing.push('le mode de paiement');
   for (const [id, label] of [['address', 'l\'adresse'], ['postal_code', 'le code postal'], ['city', 'la ville'], ['name', 'votre nom'], ['phone', 'votre téléphone']])
     if (!$('#' + id).value.trim()) missing.push(label);
   if (!$('#terms').checked) missing.push('l\'acceptation des conditions');

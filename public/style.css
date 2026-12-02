@@ -111,6 +111,7 @@ textarea { min-height: 70px; resize: vertical; }
 
 /* Badges */
 .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.s-attente { background: #f3e8ff; color: #6b21a8; }
 .s-nouvelle { background: #eceff1; color: #455a64; }
 .s-confirmee { background: #fff3cd; color: #7a5800; }
 .s-recuperee { background: #dbeafe; color: #1e4fa3; }

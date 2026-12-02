@@ -25,7 +25,7 @@ function fmtDateTime(iso) {
   if (!iso) return '';
   return new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
-const STATUS_LABEL = { nouvelle: 'En attente de paiement', confirmee: 'Confirmée', recuperee: 'Colis récupéré', deposee: 'Déposé en relais', annulee: 'Annulée' };
+const STATUS_LABEL = { attente: 'Liste d\'attente', nouvelle: 'En attente de paiement', confirmee: 'Confirmée', recuperee: 'Colis récupéré', deposee: 'Déposé en relais', annulee: 'Annulée' };
 const PAY_LABEL = { en_attente: 'Paiement en attente', payee: 'Payée', a_encaisser: 'À encaisser', remboursee: 'Remboursée' };
 
 function el(tag, attrs = {}, ...children) {

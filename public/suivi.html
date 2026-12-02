@@ -58,7 +58,7 @@ let current = null;
 
 api('/api/config').then(c => { $('#brand').textContent = c.brand_name; }).catch(() => {});
 
-if (params.get('merci')) $('#banner').append(el('div', { class: 'alert ok' }, '🎉 Demande enregistrée ! Le livreur vous appellera en arrivant.'));
+if (params.get('merci')) $('#banner').append(el('div', { class: 'alert ok' }, '🎉 C\'est noté ! Garde ton code de suivi ci-dessous.'));
 if (params.get('annule')) $('#banner').append(el('div', { class: 'alert info' }, 'Le paiement a été interrompu : votre demande n\'est pas confirmée. Vous pouvez refaire une demande.'));
 
 async function load(code) {
@@ -81,6 +81,14 @@ function render(o) {
     ['Déposé en point relais', o.dropped_at ? `${fmtDateTime(o.dropped_at)} · ${o.carrier} — preuve de dépôt enregistrée` : o.carrier, o.status === 'deposee'],
   ];
   const tl = $('#timeline'); tl.innerHTML = '';
+  if (o.status === 'attente') {
+    tl.append(el('li', { class: 'done' }, el('span', { class: 'b' }), el('strong', {}, 'Inscription reçue'), el('span', { class: 'muted' }, fmtDateTime(o.created_at))));
+    tl.append(el('li', { class: 'current' }, el('span', { class: 'b' }), el('strong', {}, 'Tu es sur la liste d\'attente'), el('span', { class: 'muted' }, 'On te contacte dès l\'ouverture du service pour fixer un créneau.')));
+    $('#details').replaceChildren(el('p', {}, el('strong', {}, `${o.parcels} colis · ${o.carrier}`)), el('p', {}, `Prix à l'ouverture : ${euros(o.price_cents)} — rien à payer maintenant.`));
+    $('#cancel-box').classList.remove('hidden');
+    $('#cancel-box h2').textContent = 'Se désinscrire';
+    return;
+  }
   if (o.status === 'annulee') tl.append(el('li', { class: 'current' }, el('span', { class: 'b' }), el('strong', {}, 'Demande annulée')));
   else {
     let currentSet = false;
