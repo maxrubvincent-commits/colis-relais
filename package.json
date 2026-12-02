@@ -1,0 +1,13 @@
+{
+  "name": "colis-relais",
+  "version": "1.0.0",
+  "description": "Plateforme d'enlèvement de colis à domicile et dépôt en point relais",
+  "main": "server.js",
+  "private": true,
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node --no-warnings server.js"
+  }
+}
