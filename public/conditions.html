@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conditions du service</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="/"><span class="dot">▣</span><span id="brand">Colis Relais</span></a>
+</div></header>
+<main class="wrap">
+<div class="card">
+<h2>Conditions du service</h2>
+<p class="alert info">Modèle à compléter et à faire relire avant la mise en ligne (raison sociale, SIRET, assurance, statut transport).</p>
+
+<h3>1. Le service</h3>
+<p>Nous récupérons à votre domicile des colis déjà emballés et, de préférence, déjà étiquetés, et nous les déposons pour votre compte dans un point relais ou un bureau du transporteur choisi. Nous agissons comme mandataire : le contrat de transport reste conclu entre vous et le transporteur (Vinted Go, Mondial Relay, Colissimo…).</p>
+
+<h3>2. Réservation et prix</h3>
+<p>Le prix affiché au moment de la réservation est ferme. Il couvre l'enlèvement et le dépôt, pas les frais d'envoi du transporteur. Le livreur passe pendant le créneau choisi et vous appelle à son arrivée. En cas d'absence sans prévenir, la prestation peut être facturée.</p>
+
+<h3>3. Colis acceptés</h3>
+<p>Les colis doivent être fermés, emballés solidement et respecter les conditions du transporteur (poids, dimensions). Sont refusés notamment : produits dangereux ou inflammables, armes, stupéfiants, denrées périssables, argent liquide, animaux vivants. Nous pouvons refuser un colis non conforme.</p>
+
+<h3>4. Preuve de dépôt</h3>
+<p>Une photo du reçu de dépôt est prise et enregistrée pour chaque colis. Votre suivi indique la date et l'heure du dépôt.</p>
+
+<h3>5. Responsabilité</h3>
+<p>Nous sommes responsables du colis entre l'enlèvement et le dépôt, dans la limite de [montant] € par colis, sauf faute prouvée. Après le dépôt, le colis relève de la responsabilité du transporteur.</p>
+
+<h3>6. Annulation</h3>
+<p>Vous pouvez annuler gratuitement depuis la page de suivi tant que le colis n'a pas été récupéré. Un paiement en ligne est alors remboursé.</p>
+
+<h3>7. Données personnelles</h3>
+<p>Vos coordonnées servent uniquement à réaliser la prestation. Elles sont conservées [durée] puis supprimées. Pour toute demande (accès, suppression) : [email de contact].</p>
+
+<h3>8. Éditeur</h3>
+<p>[Nom / raison sociale] — [statut, SIRET] — [adresse] — [email].</p>
+</div>
+</main>
+<script src="/common.js"></script>
+<script>api('/api/config').then(c => $('#brand').textContent = c.brand_name).catch(() => {});</script>
+</body>
+</html>

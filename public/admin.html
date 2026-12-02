@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Administration</title>
+<meta name="theme-color" content="#1f5c43">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap wide">
+  <span class="logo"><span class="dot">▣</span><span id="brand">Admin</span></span>
+  <nav><a href="/" target="_blank">Site client</a><a href="/livreur">Tournée</a><a href="#" id="logout" class="hidden">Déconnexion</a></nav>
+</div></header>
+
+<main class="wrap wide">
+  <div class="card login hidden" id="login">
+    <h2>Administration</h2>
+    <form id="lf">
+      <label for="pw">Mot de passe</label>
+      <input id="pw" type="password" autocomplete="current-password">
+      <button class="btn block" style="margin-top:12px">Se connecter</button>
+    </form>
+    <div id="lerr" class="alert err hidden"></div>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="tabs">
+      <button data-tab="dash" class="active">Tableau de bord</button>
+      <button data-tab="orders">Commandes</button>
+      <button data-tab="settings">Réglages</button>
+    </div>
+
+    <section id="tab-dash">
+      <div class="kpis" id="kpis"></div>
+      <div class="row">
+        <div class="card"><h2>Commandes — 14 derniers jours</h2><div class="bars" id="bars"></div><div class="bars-labels" id="bars-l"></div></div>
+        <div class="card"><h2>Transporteurs ce mois-ci</h2><div id="carriers"></div></div>
+      </div>
+    </section>
+
+    <section id="tab-orders" class="hidden">
+      <div class="filters">
+        <input id="q" placeholder="Rechercher (nom, tél, code, adresse)">
+        <select id="fs"><option value="">Tous les statuts</option></select>
+        <input type="date" id="from" title="Du">
+        <input type="date" id="to" title="Au">
+        <a class="btn ghost small" href="/api/admin/export.csv">⬇ Export CSV</a>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Passage</th><th>Client</th><th>Adresse</th><th>Colis</th><th>Montant</th><th>Statut</th><th>Paiement</th><th>Fichiers</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+      <p class="muted" id="count"></p>
+    </section>
+
+    <section id="tab-settings" class="hidden">
+      <form id="sf">
+        <div class="row">
+          <div class="card">
+            <h2>Identité</h2>
+            <label>Nom de la plateforme</label><input id="s-brand_name">
+            <label>Accroche</label><input id="s-tagline">
+            <label>Zone affichée</label><input id="s-city_label">
+            <div class="row">
+              <div><label>Téléphone de contact</label><input id="s-contact_phone"></div>
+              <div><label>Email de contact</label><input id="s-contact_email"></div>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Tarifs</h2>
+            <div class="row">
+              <div><label>Prix 1er colis (€)</label><input id="s-base_price" type="number" step="0.5" min="0"></div>
+              <div><label>Colis supplémentaire (€)</label><input id="s-extra_price" type="number" step="0.5" min="0"></div>
+            </div>
+            <label>Colis max par demande</label><input id="s-max_parcels" type="number" min="1">
+            <label class="check" style="margin-top:12px"><input type="checkbox" id="s-allow_cash"> Autoriser le paiement à l'enlèvement</label>
+            <p class="hint" id="stripe-info"></p>
+          </div>
+        </div>
+        <div class="row">
+          <div class="card">
+            <h2>Zone et planning</h2>
+            <label>Codes postaux desservis <span class="hint">(séparés par des virgules)</span></label><textarea id="s-postal_codes"></textarea>
+            <label>Créneaux <span class="hint">(format 09:00-12:00, séparés par des virgules)</span></label><textarea id="s-slots"></textarea>
+            <div class="row">
+              <div><label>Enlèvements max par créneau</label><input id="s-max_per_slot" type="number" min="1"></div>
+              <div><label>Réservable jusqu'à (jours)</label><input id="s-days_ahead" type="number" min="1"></div>
+            </div>
+            <label>Jours fermés</label><div class="opts" id="s-days"></div>
+          </div>
+          <div class="card">
+            <h2>Transporteurs proposés</h2>
+            <label>Un par ligne</label><textarea id="s-carriers" style="min-height:180px"></textarea>
+          </div>
+        </div>
+        <button class="btn">Enregistrer les réglages</button>
+        <span id="smsg"></span>
+      </form>
+    </section>
+  </div>
+</main>
+
+<script src="/common.js"></script>
+<script>
+const STATUSES = ['nouvelle', 'confirmee', 'recuperee', 'deposee', 'annulee'];
+const PAYS = ['en_attente', 'payee', 'a_encaisser', 'remboursee'];
+const WEEK = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
+let closed = [];
+
+async function boot() {
+  const { role } = await api('/api/me');
+  if (role === 'admin') showApp(); else $('#login').classList.remove('hidden');
+}
+function showApp() {
+  $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); $('#logout').classList.remove('hidden');
+  for (const s of STATUSES) $('#fs').append(el('option', { value: s }, STATUS_LABEL[s]));
+  loadDash();
+}
+$('#lf').onsubmit = async e => {
+  e.preventDefault();
+  try { await api('/api/login', { method: 'POST', body: { role: 'admin', password: $('#pw').value } }); showApp(); }
+  catch (err) { $('#lerr').textContent = err.message; $('#lerr').classList.remove('hidden'); }
+};
+$('#logout').onclick = async e => { e.preventDefault(); await api('/api/logout', { method: 'POST' }); location.reload(); };
+
+$$('.tabs button').forEach(b => b.onclick = () => {
+  $$('.tabs button').forEach(x => x.classList.toggle('active', x === b));
+  for (const t of ['dash', 'orders', 'settings']) $('#tab-' + t).classList.toggle('hidden', t !== b.dataset.tab);
+  ({ dash: loadDash, orders: loadOrders, settings: loadSettings })[b.dataset.tab]();
+});
+
+async function loadDash() {
+  const s = await api('/api/admin/stats');
+  const k = (v, l) => el('div', { class: 'kpi' }, el('div', { class: 'v' }, v), el('div', { class: 'l' }, l));
+  $('#kpis').replaceChildren(
+    k(s.today.n, `Enlèvements aujourd'hui (${s.today.parcels} colis)`),
+    k(s.upcoming.n, 'À venir'),
+    k(s.month.n, `Commandes ce mois (${s.month.parcels} colis)`),
+    k(euros(s.month.revenue), 'Encaissé ce mois'),
+    k(euros(s.month.to_collect), 'Reste à encaisser ce mois'),
+    k(euros(s.all.revenue), `Total encaissé (${s.all.n} commandes)`),
+  );
+  // 14 derniers jours
+  const days = []; const today = new Date();
+  for (let i = 13; i >= 0; i--) { const d = new Date(today); d.setDate(d.getDate() - i); days.push(d.toLocaleDateString('fr-CA', { timeZone: 'Europe/Paris' })); }
+  const map = Object.fromEntries(s.by_day.map(r => [r.date, r.n]));
+  const max = Math.max(1, ...Object.values(map));
+  $('#bars').replaceChildren(...days.map(d => el('div', { style: `height:${(map[d] || 0) / max * 100}%`, title: `${d} : ${map[d] || 0}` }, el('span', {}, map[d] || ''))));
+  $('#bars-l').replaceChildren(...days.map(d => el('span', {}, d.slice(8))));
+  $('#carriers').replaceChildren(...(s.by_carrier.length ? s.by_carrier.map(c => el('p', { style: 'display:flex;justify-content:space-between;margin:6px 0' }, el('span', {}, c.carrier), el('strong', {}, c.n))) : [el('p', { class: 'muted' }, 'Pas encore de commande ce mois-ci.')]));
+}
+
+let timer;
+$('#q').oninput = () => { clearTimeout(timer); timer = setTimeout(loadOrders, 250); };
+['#fs', '#from', '#to'].forEach(s => $(s).onchange = loadOrders);
+
+async function loadOrders() {
+  const qs = new URLSearchParams();
+  if ($('#q').value) qs.set('q', $('#q').value);
+  if ($('#fs').value) qs.set('status', $('#fs').value);
+  if ($('#from').value) qs.set('from', $('#from').value);
+  if ($('#to').value) qs.set('to', $('#to').value);
+  const { orders } = await api('/api/admin/orders?' + qs);
+  $('#rows').replaceChildren(...orders.map(row));
+  $('#count').textContent = `${orders.length} commande(s)` + (orders.length === 500 ? ' — limitée à 500, affinez les filtres' : '');
+}
+
+function select(values, labels, current, onchange) {
+  const s = el('select', { onchange: e => onchange(e.target.value) });
+  for (const v of values) s.append(el('option', { value: v, selected: v === current }, labels[v]));
+  return s;
+}
+function row(o) {
+  const patch = async body => { try { await api(`/api/admin/orders/${o.id}`, { method: 'PATCH', body }); } catch (e) { alert(e.message); loadOrders(); } };
+  return el('tr', {},
+    el('td', {}, el('strong', {}, fmtDate(o.date)), el('br'), o.slot, el('br'), el('span', { class: 'muted' }, '#' + o.code)),
+    el('td', {}, o.name, el('br'), el('a', { href: `tel:${o.phone.replace(/\s/g, '')}` }, o.phone), o.email ? [el('br'), el('span', { class: 'muted' }, o.email)] : null),
+    el('td', {}, el('a', { href: mapsLink(o), target: '_blank' }, `${o.address}, ${o.postal_code} ${o.city}`), o.notes ? el('div', { class: 'muted' }, '💬 ' + o.notes) : null, o.driver_note ? el('div', { class: 'muted' }, '🚐 ' + o.driver_note) : null),
+    el('td', {}, `${o.parcels} × ${o.carrier}`),
+    el('td', {}, euros(o.price_cents), el('br'), el('span', { class: 'muted' }, o.payment_method === 'online' ? 'CB' : 'Remise')),
+    el('td', {}, select(STATUSES, STATUS_LABEL, o.status, v => patch({ status: v })), o.dropped_at ? el('div', { class: 'muted' }, 'Déposé ' + fmtDateTime(o.dropped_at)) : null),
+    el('td', {}, select(PAYS, PAY_LABEL, o.payment_status, v => patch({ payment_status: v }))),
+    el('td', {}, o.label_file ? el('a', { href: `/fichiers/${o.label_file}`, target: '_blank' }, '🏷️ Étiquette') : null, o.label_file && o.proof_file ? el('br') : null, o.proof_file ? el('a', { href: `/fichiers/${o.proof_file}`, target: '_blank' }, '🧾 Preuve') : null),
+  );
+}
+
+async function loadSettings() {
+  const { settings: s, stripe_enabled } = await api('/api/admin/settings');
+  for (const k of ['brand_name', 'tagline', 'city_label', 'contact_phone', 'contact_email', 'max_parcels', 'max_per_slot', 'days_ahead']) $('#s-' + k).value = s[k];
+  $('#s-base_price').value = s.base_price_cents / 100;
+  $('#s-extra_price').value = s.extra_parcel_cents / 100;
+  $('#s-allow_cash').checked = s.allow_cash;
+  $('#s-postal_codes').value = s.postal_codes.join(', ');
+  $('#s-slots').value = s.slots.join(', ');
+  $('#s-carriers').value = s.carriers.join('\n');
+  $('#stripe-info').textContent = stripe_enabled ? '✓ Paiement par carte activé (Stripe).' : 'Paiement par carte désactivé : ajoutez STRIPE_SECRET_KEY dans les variables d\'environnement de l\'hébergeur.';
+  closed = [...s.closed_weekdays];
+  $('#s-days').replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map(d => el('button', { type: 'button', class: 'opt' + (closed.includes(d) ? ' selected' : ''), onclick: e => {
+    closed = closed.includes(d) ? closed.filter(x => x !== d) : [...closed, d]; e.currentTarget.classList.toggle('selected');
+  } }, WEEK[d])));
+}
+
+$('#sf').onsubmit = async e => {
+  e.preventDefault();
+  const split = (v, re) => v.split(re).map(x => x.trim()).filter(Boolean);
+  try {
+    await api('/api/admin/settings', { method: 'PUT', body: {
+      brand_name: $('#s-brand_name').value, tagline: $('#s-tagline').value, city_label: $('#s-city_label').value,
+      contact_phone: $('#s-contact_phone').value, contact_email: $('#s-contact_email').value,
+      base_price_cents: Math.round(parseFloat($('#s-base_price').value) * 100), extra_parcel_cents: Math.round(parseFloat($('#s-extra_price').value) * 100),
+      max_parcels: $('#s-max_parcels').value, max_per_slot: $('#s-max_per_slot').value, days_ahead: $('#s-days_ahead').value,
+      allow_cash: $('#s-allow_cash').checked, closed_weekdays: closed,
+      postal_codes: split($('#s-postal_codes').value, /[,;\s]+/), slots: split($('#s-slots').value, /[,;\n]+/), carriers: split($('#s-carriers').value, /\n+/),
+    } });
+    $('#smsg').textContent = ' ✓ Enregistré'; setTimeout(() => $('#smsg').textContent = '', 2500);
+    loadSettings();
+  } catch (err) { $('#smsg').textContent = ' ' + err.message; }
+};
+
+boot();
+</script>
+</body>
+</html>

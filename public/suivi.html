@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suivi de ma demande</title>
+<meta name="theme-color" content="#1f5c43">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="/"><span class="dot">▣</span><span id="brand">Colis Relais</span></a>
+  <nav><a href="/">Nouvelle demande</a></nav>
+</div></header>
+
+<main class="wrap">
+  <div id="banner"></div>
+
+  <div class="card" id="search">
+    <h2>Suivre ma demande</h2>
+    <form id="sf" style="display:flex;gap:8px">
+      <input id="code" placeholder="Code à 8 caractères" maxlength="8" style="text-transform:uppercase">
+      <button class="btn">Voir</button>
+    </form>
+    <div id="serr" class="alert err hidden"></div>
+  </div>
+
+  <div id="result" class="hidden">
+    <div class="card">
+      <div class="muted">Votre code de suivi</div>
+      <div class="code-big" id="r-code"></div>
+      <p class="muted" style="margin:6px 0 0">Gardez-le : il permet de suivre ou d'annuler votre demande.</p>
+    </div>
+    <div class="card">
+      <h2>Où en est-on ?</h2>
+      <ul class="timeline" id="timeline"></ul>
+    </div>
+    <div class="card">
+      <h2>Détails</h2>
+      <div id="details"></div>
+    </div>
+    <div class="card" id="cancel-box">
+      <h2>Annuler</h2>
+      <p class="muted">Pour annuler, saisissez les 4 derniers chiffres du téléphone utilisé.</p>
+      <form id="cf" style="display:flex;gap:8px">
+        <input id="cphone" inputmode="numeric" maxlength="4" placeholder="1234">
+        <button class="btn danger">Annuler la demande</button>
+      </form>
+      <div id="cmsg"></div>
+    </div>
+  </div>
+</main>
+
+<script src="/common.js"></script>
+<script>
+const params = new URLSearchParams(location.search);
+let current = null;
+
+api('/api/config').then(c => { $('#brand').textContent = c.brand_name; }).catch(() => {});
+
+if (params.get('merci')) $('#banner').append(el('div', { class: 'alert ok' }, '🎉 Demande enregistrée ! Le livreur vous appellera en arrivant.'));
+if (params.get('annule')) $('#banner').append(el('div', { class: 'alert info' }, 'Le paiement a été interrompu : votre demande n\'est pas confirmée. Vous pouvez refaire une demande.'));
+
+async function load(code) {
+  $('#serr').classList.add('hidden');
+  try {
+    current = await api(`/api/orders/${code}`);
+    render(current);
+    history.replaceState(null, '', `/suivi.html?code=${code}`);
+  } catch (e) { $('#serr').textContent = e.message; $('#serr').classList.remove('hidden'); }
+}
+
+function render(o) {
+  $('#search').classList.add('hidden');
+  $('#result').classList.remove('hidden');
+  $('#r-code').textContent = o.code;
+  const steps = [
+    ['Demande reçue', fmtDateTime(o.created_at), true],
+    ['Confirmée', o.payment_method === 'online' ? (o.payment_status === 'payee' ? 'Paiement reçu' : 'En attente du paiement') : `Paiement à l'enlèvement`, ['confirmee', 'recuperee', 'deposee'].includes(o.status)],
+    ['Colis récupéré', o.picked_at ? fmtDateTime(o.picked_at) : `Prévu le ${fmtDate(o.date, true)}, ${o.slot}`, ['recuperee', 'deposee'].includes(o.status)],
+    ['Déposé en point relais', o.dropped_at ? `${fmtDateTime(o.dropped_at)} · ${o.carrier} — preuve de dépôt enregistrée` : o.carrier, o.status === 'deposee'],
+  ];
+  const tl = $('#timeline'); tl.innerHTML = '';
+  if (o.status === 'annulee') tl.append(el('li', { class: 'current' }, el('span', { class: 'b' }), el('strong', {}, 'Demande annulée')));
+  else {
+    let currentSet = false;
+    for (const [t, sub, done] of steps) {
+      const cls = done ? 'done' : (!currentSet ? (currentSet = true, 'current') : '');
+      tl.append(el('li', { class: cls }, el('span', { class: 'b' }), el('strong', {}, t), el('span', { class: 'muted' }, sub)));
+    }
+  }
+  $('#details').replaceChildren(
+    el('p', {}, el('strong', {}, `${o.parcels} colis · ${o.carrier}`)),
+    el('p', {}, `Passage : ${fmtDate(o.date, true)}, ${o.slot}`),
+    el('p', {}, `Montant : ${euros(o.price_cents)} `, badge('p', o.payment_status)),
+  );
+  $('#cancel-box').classList.toggle('hidden', !['nouvelle', 'confirmee'].includes(o.status));
+}
+
+$('#sf').onsubmit = e => { e.preventDefault(); const c = $('#code').value.trim().toUpperCase(); if (c) load(c); };
+$('#cf').onsubmit = async e => {
+  e.preventDefault();
+  if (!confirm('Annuler cette demande ?')) return;
+  try {
+    const r = await api(`/api/orders/${current.code}/cancel`, { method: 'POST', body: { phone: $('#cphone').value } });
+    $('#cmsg').replaceChildren(el('div', { class: 'alert ok' }, r.refund_needed ? 'Demande annulée. Le remboursement sera effectué sous quelques jours.' : 'Demande annulée.'));
+    load(current.code);
+  } catch (err) { $('#cmsg').replaceChildren(el('div', { class: 'alert err' }, err.message)); }
+};
+
+let start = params.get('code');
+if (!start) { try { start = localStorage.getItem('cr_last_code'); if (start) $('#code').value = start; start = null; } catch {} }
+if (start) load(start.toUpperCase());
+</script>
+</body>
+</html>

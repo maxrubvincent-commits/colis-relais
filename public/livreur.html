@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Espace livreur</title>
+<meta name="theme-color" content="#1f5c43">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <span class="logo"><span class="dot">▣</span>Tournée</span>
+  <nav><a href="#" id="logout" class="hidden">Déconnexion</a></nav>
+</div></header>
+
+<main class="wrap">
+  <div class="card login hidden" id="login">
+    <h2>Espace livreur</h2>
+    <form id="lf">
+      <label for="pin">Code PIN</label>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="current-password">
+      <button class="btn block" style="margin-top:12px">Entrer</button>
+    </form>
+    <div id="lerr" class="alert err hidden"></div>
+  </div>
+
+  <div id="app" class="hidden">
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+      <button class="btn ghost small" id="prev">◀</button>
+      <input type="date" id="day" style="flex:1">
+      <button class="btn ghost small" id="next">▶</button>
+      <button class="btn light small" id="refresh">↻</button>
+    </div>
+    <div class="kpis" id="sum"></div>
+    <div id="list"></div>
+  </div>
+</main>
+
+<input type="file" id="proof" accept="image/*" capture="environment" class="hidden">
+
+<script src="/common.js"></script>
+<script>
+const todayStr = () => new Date().toLocaleDateString('fr-CA', { timeZone: 'Europe/Paris' });
+let pendingDrop = null;
+
+async function boot() {
+  const { role } = await api('/api/me');
+  if (role === 'livreur' || role === 'admin') { showApp(); } else { $('#login').classList.remove('hidden'); }
+}
+function showApp() {
+  $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); $('#logout').classList.remove('hidden');
+  if (!$('#day').value) $('#day').value = todayStr();
+  load();
+}
+
+$('#lf').onsubmit = async e => {
+  e.preventDefault();
+  try { await api('/api/login', { method: 'POST', body: { role: 'livreur', password: $('#pin').value } }); showApp(); }
+  catch (err) { $('#lerr').textContent = err.message; $('#lerr').classList.remove('hidden'); }
+};
+$('#logout').onclick = async e => { e.preventDefault(); await api('/api/logout', { method: 'POST' }); location.reload(); };
+
+function shift(n) { const d = new Date($('#day').value + 'T12:00:00'); d.setDate(d.getDate() + n); $('#day').value = d.toISOString().slice(0, 10); load(); }
+$('#prev').onclick = () => shift(-1); $('#next').onclick = () => shift(1);
+$('#day').onchange = load; $('#refresh').onclick = load;
+
+async function load() {
+  const list = $('#list'); list.replaceChildren(el('p', { class: 'muted' }, 'Chargement…'));
+  try {
+    const { orders } = await api(`/api/driver/orders?date=${$('#day').value}`);
+    const todo = orders.filter(o => o.status === 'confirmee').length;
+    const inVan = orders.filter(o => o.status === 'recuperee').length;
+    const done = orders.filter(o => o.status === 'deposee').length;
+    const cash = orders.filter(o => o.payment_status === 'a_encaisser').reduce((s, o) => s + o.price_cents, 0);
+    $('#sum').replaceChildren(
+      el('div', { class: 'kpi' }, el('div', { class: 'v' }, todo), el('div', { class: 'l' }, 'À récupérer')),
+      el('div', { class: 'kpi' }, el('div', { class: 'v' }, inVan), el('div', { class: 'l' }, 'Dans le véhicule')),
+      el('div', { class: 'kpi' }, el('div', { class: 'v' }, done), el('div', { class: 'l' }, 'Déposés')),
+      el('div', { class: 'kpi' }, el('div', { class: 'v' }, euros(cash)), el('div', { class: 'l' }, 'Reste à encaisser')),
+    );
+    list.replaceChildren();
+    if (!orders.length) return list.append(el('div', { class: 'card muted' }, 'Aucun enlèvement ce jour-là.'));
+    let lastSlot = null;
+    for (const o of orders) {
+      if (o.slot !== lastSlot) { list.append(el('h3', { style: 'margin:18px 0 8px' }, `🕘 ${o.slot}`)); lastSlot = o.slot; }
+      list.append(card(o));
+    }
+  } catch (e) {
+    if (e.status === 401) return location.reload();
+    list.replaceChildren(el('div', { class: 'alert err' }, e.message));
+  }
+}
+
+function card(o) {
+  const actions = el('div', { class: 'actions' });
+  if (o.status === 'confirmee') actions.append(el('button', { class: 'btn', onclick: () => act(o, 'recuperee') }, '📦 Colis récupéré'));
+  if (o.status === 'confirmee' || o.status === 'recuperee') actions.append(el('button', { class: 'btn warn', onclick: () => { pendingDrop = o; $('#proof').value = ''; $('#proof').click(); } }, '📸 Déposé (photo du reçu)'));
+  if (o.payment_status === 'a_encaisser') actions.append(el('button', { class: 'btn light', onclick: () => act(o, 'encaissee') }, `💶 ${euros(o.price_cents)} encaissés`));
+  actions.append(el('a', { class: 'btn ghost', href: `tel:${o.phone.replace(/\s/g, '')}` }, '📞 Appeler'));
+  actions.append(el('a', { class: 'btn ghost', href: mapsLink(o), target: '_blank' }, '🗺️ Itinéraire'));
+  if (o.label_file) actions.append(el('a', { class: 'btn ghost', href: `/fichiers/${o.label_file}`, target: '_blank' }, '🏷️ Étiquette'));
+  if (o.proof_file) actions.append(el('a', { class: 'btn ghost', href: `/fichiers/${o.proof_file}`, target: '_blank' }, '🧾 Preuve'));
+
+  return el('div', { class: `card job ${o.status}` },
+    el('div', { class: 'job-head' },
+      el('div', {}, el('strong', {}, o.name), el('div', { class: 'muted' }, `${o.parcels} colis · ${o.carrier} · #${o.code}`)),
+      el('div', { style: 'text-align:right' }, badge('s', o.status), el('br'), badge('p', o.payment_status))),
+    el('div', { class: 'addr' }, `${o.address}, ${o.postal_code} ${o.city}`),
+    o.notes ? el('div', { class: 'alert info' }, `💬 ${o.notes}`) : null,
+    actions);
+}
+
+async function act(o, action, extra = {}) {
+  try { await api(`/api/driver/orders/${o.id}`, { method: 'POST', body: { action, ...extra } }); load(); }
+  catch (e) { alert(e.message); }
+}
+
+$('#proof').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f || !pendingDrop) return;
+  const proof = await fileToDataUrl(f, 1400);
+  await act(pendingDrop, 'deposee', { proof });
+  pendingDrop = null;
+};
+
+boot().catch(e => $('#list').append(el('div', { class: 'alert err' }, e.message)));
+</script>
+</body>
+</html>

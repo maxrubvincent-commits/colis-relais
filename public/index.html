@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enlèvement de colis à domicile</title>
+<meta name="description" content="On vient chercher vos colis chez vous et on les dépose en point relais.">
+<meta name="theme-color" content="#1f5c43">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="/"><span class="dot">▣</span><span id="brand">Colis Relais</span></a>
+  <nav><a href="/suivi.html">Suivre ma demande</a></nav>
+</div></header>
+
+<section class="hero"><div class="wrap">
+  <h1>Vos colis déposés en point relais, sans bouger de chez vous.</h1>
+  <p id="tagline"></p>
+  <div class="chips">
+    <span class="chip" id="chip-price">Dès 4 €</span>
+    <span class="chip" id="chip-zone"></span>
+    <span class="chip">Preuve de dépôt en photo</span>
+  </div>
+</div></section>
+
+<main class="wrap">
+<form id="f" novalidate>
+  <div class="card overlap">
+    <h2><span class="step">1</span> Vos colis</h2>
+    <label>Transporteur</label>
+    <div class="opts" id="carriers"></div>
+    <label>Nombre de colis</label>
+    <div class="stepper">
+      <button type="button" id="minus" aria-label="Un colis de moins">−</button>
+      <output id="parcels">1</output>
+      <button type="button" id="plus" aria-label="Un colis de plus">+</button>
+      <span class="muted" id="extra-info"></span>
+    </div>
+    <label>Étiquette d'envoi <span class="hint">(facultatif : si le colis n'est pas encore étiqueté, ajoutez le PDF ou une capture du QR code)</span></label>
+    <label class="drop" id="drop"><input type="file" id="label" accept="application/pdf,image/*"><span id="drop-txt">📎 Ajouter l'étiquette ou le QR code</span></label>
+    <p class="hint">Vos colis doivent être emballés et fermés. Plusieurs étiquettes ? Ajoutez-les dans un seul PDF, ou indiquez-le en remarque.</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">2</span> Quand passer ?</h2>
+    <div class="dates" id="dates"></div>
+    <div class="slots" id="slots"></div>
+    <p class="hint" id="slot-hint">Choisissez un jour.</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">3</span> Où passer ?</h2>
+    <label for="address">Adresse</label>
+    <input id="address" autocomplete="street-address" placeholder="12 rue des Lilas, bât. B, 3e étage">
+    <div class="row-3">
+      <div><label for="postal_code">Code postal</label><input id="postal_code" inputmode="numeric" maxlength="5" autocomplete="postal-code"></div>
+      <div><label for="city">Ville</label><input id="city" autocomplete="address-level2"></div>
+    </div>
+    <div id="zone-msg"></div>
+    <label for="notes">Remarques <span class="hint">(digicode, étage, colis laissé chez le gardien…)</span></label>
+    <textarea id="notes" maxlength="500"></textarea>
+  </div>
+
+  <div class="card">
+    <h2><span class="step">4</span> Vos coordonnées</h2>
+    <div class="row">
+      <div><label for="name">Nom et prénom</label><input id="name" autocomplete="name"></div>
+      <div><label for="phone">Téléphone</label><input id="phone" type="tel" autocomplete="tel" placeholder="06 12 34 56 78"></div>
+    </div>
+    <label for="email">Email <span class="hint">(facultatif)</span></label>
+    <input id="email" type="email" autocomplete="email">
+  </div>
+
+  <div class="card">
+    <h2><span class="step">5</span> Paiement</h2>
+    <div class="opts" id="payments"></div>
+    <label class="check" style="margin-top:14px"><input type="checkbox" id="terms">
+      <span>J'accepte les <a href="/conditions.html" target="_blank">conditions du service</a> et je certifie que mes colis ne contiennent aucun produit interdit (liquides inflammables, objets dangereux…).</span></label>
+    <div id="err" class="alert err hidden"></div>
+  </div>
+</form>
+</main>
+
+<footer>
+  <div id="contact"></div>
+  <a href="/conditions.html">Conditions du service</a> · <a href="/livreur">Espace livreur</a> · <a href="/admin">Admin</a>
+</footer>
+
+<div class="summary"><div class="wrap">
+  <div><div class="price" id="total">—</div><div class="price-sub" id="total-sub"></div></div>
+  <button class="btn" id="submit" form="f" type="submit">Réserver</button>
+</div></div>
+
+<script src="/common.js"></script>
+<script>
+const state = { carrier: null, parcels: 1, date: null, slot: null, payment: null, label: null };
+let cfg;
+
+async function init() {
+  cfg = await api('/api/config');
+  document.title = `${cfg.brand_name} — enlèvement de colis à domicile`;
+  $('#brand').textContent = cfg.brand_name;
+  $('#tagline').textContent = cfg.tagline;
+  $('#chip-price').textContent = `Dès ${euros(cfg.base_price_cents)}`;
+  $('#chip-zone').textContent = `📍 ${cfg.city_label}`;
+  if (cfg.contact_phone || cfg.contact_email) $('#contact').textContent = `Contact : ${[cfg.contact_phone, cfg.contact_email].filter(Boolean).join(' · ')}`;
+  $('#extra-info').textContent = cfg.extra_parcel_cents ? `+ ${euros(cfg.extra_parcel_cents)} par colis supplémentaire` : '';
+
+  for (const c of cfg.carriers) $('#carriers').append(el('button', { type: 'button', class: 'opt', onclick: e => pick('carrier', c, e.currentTarget) }, c));
+
+  if (!cfg.dates.length) $('#slot-hint').textContent = 'Aucun créneau ouvert pour le moment.';
+  for (const d of cfg.dates) {
+    const dt = new Date(d + 'T12:00:00');
+    $('#dates').append(el('button', { type: 'button', class: 'date-btn', onclick: e => pickDate(d, e.currentTarget) },
+      el('span', { class: 'd' }, DAYS[dt.getDay()]), el('span', { class: 'n' }, dt.getDate()), el('span', { class: 'd' }, dt.toLocaleDateString('fr-FR', { month: 'short' }))));
+  }
+
+  const pays = [];
+  if (cfg.online_payment) pays.push(['online', '💳 Carte bancaire', 'Paiement sécurisé maintenant']);
+  if (cfg.allow_cash) pays.push(['cash', '🤝 À l\'enlèvement', 'Espèces ou Lydia au livreur']);
+  for (const [v, t, sub] of pays) $('#payments').append(el('button', { type: 'button', class: 'opt', onclick: e => pick('payment', v, e.currentTarget) }, t, el('div', { class: 'hint' }, sub)));
+  if (pays.length === 1) $('#payments button').click();
+  updateTotal();
+}
+
+function pick(key, val, btn) {
+  state[key] = val;
+  $$('.opt', btn.parentElement).forEach(b => b.classList.toggle('selected', b === btn));
+  updateTotal();
+}
+
+async function pickDate(d, btn) {
+  state.date = d; state.slot = null;
+  $$('.date-btn').forEach(b => b.classList.toggle('selected', b === btn));
+  $('#slots').innerHTML = ''; $('#slot-hint').textContent = 'Chargement…';
+  try {
+    const { slots } = await api(`/api/availability?date=${d}`);
+    for (const s of slots) {
+      $('#slots').append(el('button', { type: 'button', class: 'slot-btn', disabled: !s.available, onclick: e => {
+        state.slot = s.slot; $$('.slot-btn').forEach(b => b.classList.toggle('selected', b === e.currentTarget)); updateTotal();
+      } }, s.slot.replace('-', ' – '), el('small', {}, s.available ? (s.remaining <= 2 ? `Plus que ${s.remaining} place${s.remaining > 1 ? 's' : ''}` : 'Disponible') : 'Complet')));
+    }
+    $('#slot-hint').textContent = `${fmtDate(d, true)} — le livreur passe pendant le créneau choisi et vous appelle en arrivant.`;
+  } catch (e) { $('#slot-hint').textContent = e.message; }
+}
+
+function updateTotal() {
+  if (!cfg) return;
+  const total = cfg.base_price_cents + (state.parcels - 1) * cfg.extra_parcel_cents;
+  $('#parcels').textContent = state.parcels;
+  $('#total').textContent = euros(total);
+  $('#total-sub').textContent = `${state.parcels} colis${state.date ? ' · ' + fmtDate(state.date) : ''}${state.slot ? ' · ' + state.slot : ''}`;
+  $('#submit').textContent = state.payment === 'online' ? 'Payer et réserver' : 'Réserver';
+}
+
+$('#minus').onclick = () => { state.parcels = Math.max(1, state.parcels - 1); updateTotal(); };
+$('#plus').onclick = () => { state.parcels = Math.min(cfg.max_parcels, state.parcels + 1); updateTotal(); };
+
+$('#label').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    state.label = await fileToDataUrl(f);
+    $('#drop').classList.add('has'); $('#drop-txt').textContent = `✓ ${f.name}`;
+  } catch (err) { showErr(err.message); }
+};
+
+$('#postal_code').oninput = e => {
+  const cp = e.target.value.trim();
+  const box = $('#zone-msg'); box.innerHTML = '';
+  if (cp.length === 5) {
+    box.append(cfg.postal_codes.includes(cp)
+      ? el('div', { class: 'alert ok' }, '✓ Nous passons dans votre secteur.')
+      : el('div', { class: 'alert err' }, `Désolé, nous ne couvrons pas encore le ${cp}. Secteurs desservis : ${cfg.postal_codes.join(', ')}.`));
+  }
+};
+
+function showErr(msg) { const b = $('#err'); b.textContent = msg; b.classList.remove('hidden'); b.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+
+$('#f').onsubmit = async e => {
+  e.preventDefault();
+  $('#err').classList.add('hidden');
+  const missing = [];
+  if (!state.carrier) missing.push('le transporteur');
+  if (!state.date || !state.slot) missing.push('le jour et le créneau');
+  if (!state.payment) missing.push('le mode de paiement');
+  for (const [id, label] of [['address', 'l\'adresse'], ['postal_code', 'le code postal'], ['city', 'la ville'], ['name', 'votre nom'], ['phone', 'votre téléphone']])
+    if (!$('#' + id).value.trim()) missing.push(label);
+  if (!$('#terms').checked) missing.push('l\'acceptation des conditions');
+  if (missing.length) return showErr('Il manque : ' + missing.join(', ') + '.');
+
+  const btn = $('#submit'); btn.disabled = true; btn.textContent = 'Envoi…';
+  try {
+    const r = await api('/api/orders', { method: 'POST', body: {
+      carrier: state.carrier, parcels: state.parcels, date: state.date, slot: state.slot, payment_method: state.payment,
+      address: $('#address').value, postal_code: $('#postal_code').value, city: $('#city').value, notes: $('#notes').value,
+      name: $('#name').value, phone: $('#phone').value, email: $('#email').value, label: state.label, accept_terms: true,
+    } });
+    try { localStorage.setItem('cr_last_code', r.code); } catch {}
+    location.href = r.checkout_url || `/suivi.html?code=${r.code}&merci=1`;
+  } catch (err) {
+    showErr(err.message); btn.disabled = false; updateTotal();
+    if (state.date) pickDate(state.date, $('.date-btn.selected'));
+  }
+};
+
+init().catch(e => showErr('Impossible de charger la page : ' + e.message));
+</script>
+</body>
+</html>
